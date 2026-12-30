@@ -13,7 +13,7 @@ from app.middleware.auth import get_current_user, require_analyst
 from app.models.db_models import User, Organization, WazuhManager
 from app.models.knowledge_models import VulnerabilityDefinition, SCACheckDefinition
 from app.services.wazuh_service import get_wazuh_token, decrypt
-from app.services.opensearch_service import search_alerts, get_alerts_stats, search_vulnerabilities, get_threat_intel, get_vuln_agents_summary
+from app.services.opensearch_service import search_alerts, get_alerts_stats, search_vulnerabilities, get_threat_intel, get_vuln_agents_summary, get_alert_by_id
 import httpx
 
 router = APIRouter()
@@ -122,11 +122,26 @@ async def list_alerts(
 @router.get("/alerts/stats")
 async def alerts_stats(
     manager_id: UUID | None = Query(None),
+    time_range: str = Query("24h"),
     current_user: User = Depends(require_analyst),
     db: AsyncSession = Depends(get_db),
 ):
     manager = await _resolve_manager(current_user, db, manager_id)
-    return await get_alerts_stats(manager)
+    return await get_alerts_stats(manager, time_range=time_range)
+
+
+@router.get("/alerts/{alert_id}")
+async def get_alert(
+    alert_id: str,
+    manager_id: UUID | None = Query(None),
+    current_user: User = Depends(require_analyst),
+    db: AsyncSession = Depends(get_db),
+):
+    manager = await _resolve_manager(current_user, db, manager_id)
+    doc = await get_alert_by_id(manager, alert_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return doc
 
 
 # ── MITRE ATT&CK Encyclopedia (from Wazuh Manager API) ───────────────────────
@@ -240,6 +255,7 @@ async def list_vulnerabilities(
 @router.get("/summary")
 async def wazuh_summary(
     manager_id: UUID | None = Query(None),
+    time_range: str = Query("24h"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -248,7 +264,7 @@ async def wazuh_summary(
     except HTTPException:
         return {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "connected": False}
 
-    stats = await get_alerts_stats(manager)
+    stats = await get_alerts_stats(manager, time_range=time_range)
 
     level_map: dict[int, int] = {b["level"]: b["count"] for b in stats["by_level"]}
 

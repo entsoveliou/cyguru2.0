@@ -16,6 +16,36 @@ TIME_RANGE_MAP = {
 }
 
 
+def _range_to_gte(time_range: str) -> str | None:
+    if time_range in TIME_RANGE_MAP:
+        return TIME_RANGE_MAP[time_range]
+    if time_range and time_range[-1] in ('h', 'd', 'm', 'w'):
+        try:
+            int(time_range[:-1])
+            return f"now-{time_range}"
+        except ValueError:
+            pass
+    return None
+
+
+def _get_histogram_interval(time_range: str) -> str:
+    hours = 24
+    if time_range.endswith('h'):
+        try: hours = int(time_range[:-1])
+        except ValueError: pass
+    elif time_range.endswith('d'):
+        try: hours = int(time_range[:-1]) * 24
+        except ValueError: pass
+    elif time_range == '7d': hours = 168
+    elif time_range == '30d': hours = 720
+    if hours <= 2: return "5m"
+    if hours <= 12: return "30m"
+    if hours <= 48: return "1h"
+    if hours <= 168: return "6h"
+    if hours <= 720: return "12h"
+    return "1d"
+
+
 def _auth(manager: WazuhManager) -> tuple[str, tuple[str, str]]:
     password = decrypt(manager.opensearch_password_encrypted)
     base_url = f"https://{manager.opensearch_ip}:{manager.opensearch_port}"
@@ -90,8 +120,9 @@ async def get_alerts_stats(manager: WazuhManager, time_range: str = "1h") -> dic
     base_url, auth = _auth(manager)
 
     must: list[dict] = []
-    if time_range and time_range in TIME_RANGE_MAP:
-        must.append({"range": {"@timestamp": {"gte": TIME_RANGE_MAP[time_range]}}})
+    gte = _range_to_gte(time_range)
+    if gte:
+        must.append({"range": {"@timestamp": {"gte": gte}}})
 
     body: dict = {
         "size": 0,
@@ -112,10 +143,25 @@ async def get_alerts_stats(manager: WazuhManager, time_range: str = "1h") -> dic
             },
         },
     }
+    interval = _get_histogram_interval(time_range)
+    body["aggs"]["by_hour"] = {
+        "date_histogram": {
+            "field": "@timestamp",
+            "fixed_interval": interval,
+            "min_doc_count": 0,
+        }
+    }
+    if gte:
+        body["aggs"]["by_hour"]["date_histogram"]["extended_bounds"] = {
+            "min": gte, "max": "now"
+        }
+    body["aggs"]["top_rule_groups"] = {
+        "terms": {"field": "rule.groups", "size": 10}
+    }
     if must:
         body["query"] = {"bool": {"must": must}}
 
-    empty = {"by_level": [], "top_rules": [], "top_agents": [], "by_day": [], "total": 0}
+    empty = {"by_level": [], "top_rules": [], "top_agents": [], "by_day": [], "by_hour": [], "top_rule_groups": [], "total": 0}
     try:
         async with httpx.AsyncClient(verify=False, timeout=15.0) as client:
             r = await client.post(
@@ -157,11 +203,21 @@ async def get_alerts_stats(manager: WazuhManager, time_range: str = "1h") -> dic
                 for b in aggs.get("by_day", {}).get("buckets", [])
             ]
 
+            by_hour = [
+                {"time": b["key_as_string"], "count": b["doc_count"]}
+                for b in aggs.get("by_hour", {}).get("buckets", [])
+            ]
+            top_rule_groups = [
+                {"group": b["key"], "count": b["doc_count"]}
+                for b in aggs.get("top_rule_groups", {}).get("buckets", [])
+            ]
             return {
                 "by_level": by_level,
                 "top_rules": top_rules,
                 "top_agents": top_agents,
                 "by_day": by_day,
+                "by_hour": by_hour,
+                "top_rule_groups": top_rule_groups,
                 "total": total,
             }
     except Exception as exc:
@@ -386,8 +442,9 @@ async def get_threat_intel(manager: WazuhManager, time_range: str = "24h") -> di
     base_url, auth = _auth(manager)
 
     must: list[dict] = []
-    if time_range in TIME_RANGE_MAP:
-        must.append({"range": {"@timestamp": {"gte": TIME_RANGE_MAP[time_range]}}})
+    gte_val = _range_to_gte(time_range)
+    if gte_val:
+        must.append({"range": {"@timestamp": {"gte": gte_val}}})
 
     body = {
         "query": {"bool": {"must": must}} if must else {"match_all": {}},
@@ -415,12 +472,38 @@ async def get_threat_intel(manager: WazuhManager, time_range: str = "24h") -> di
             },
         },
     }
+    interval = _get_histogram_interval(time_range)
+    body["aggs"]["timeline"] = {
+        "date_histogram": {
+            "field": "@timestamp",
+            "fixed_interval": interval,
+            "min_doc_count": 0,
+        },
+        "aggs": {
+            "by_level": {
+                "range": {
+                    "field": "rule.level",
+                    "ranges": [
+                        {"key": "low",      "from": 1,  "to": 7},
+                        {"key": "medium",   "from": 7,  "to": 10},
+                        {"key": "high",     "from": 10, "to": 13},
+                        {"key": "critical", "from": 13},
+                    ]
+                }
+            }
+        }
+    }
+    if gte_val:
+        body["aggs"]["timeline"]["date_histogram"]["extended_bounds"] = {
+            "min": gte_val, "max": "now"
+        }
 
     empty: dict = {
         "top_src_ips": [],
         "top_mitre_ids": [],
         "top_targeted_agents": [],
         "severity_breakdown": {"critical": 0, "high": 0, "medium": 0, "low": 0},
+        "timeline": [],
         "time_range": time_range,
     }
 
@@ -448,6 +531,18 @@ async def get_threat_intel(manager: WazuhManager, time_range: str = "24h") -> di
 
     level_counts = {b["key"]: b["doc_count"] for b in aggs.get("by_level", {}).get("buckets", [])}
 
+    timeline = []
+    for b in aggs.get("timeline", {}).get("buckets", []):
+        sev = {s["key"]: s["doc_count"] for s in b.get("by_level", {}).get("buckets", [])}
+        timeline.append({
+            "time": b["key_as_string"],
+            "critical": sev.get("critical", 0),
+            "high": sev.get("high", 0),
+            "medium": sev.get("medium", 0),
+            "low": sev.get("low", 0),
+            "total": b["doc_count"],
+        })
+
     return {
         "top_src_ips": _buckets("top_src_ips"),
         "top_mitre_ids": _buckets("top_mitre"),
@@ -458,5 +553,28 @@ async def get_threat_intel(manager: WazuhManager, time_range: str = "24h") -> di
             "medium":   level_counts.get("medium", 0),
             "low":      level_counts.get("low", 0),
         },
+        "timeline": timeline,
         "time_range": time_range,
     }
+
+
+async def get_alert_by_id(manager: WazuhManager, alert_id: str) -> dict | None:
+    """Fetch a single alert document from OpenSearch by its _id."""
+    base_url, auth = _auth(manager)
+    body = {"query": {"ids": {"values": [alert_id]}}, "size": 1}
+    try:
+        async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
+            r = await client.post(
+                f"{base_url}/wazuh-alerts-4.x-*/_search",
+                json=body,
+                auth=auth,
+            )
+            r.raise_for_status()
+            hits = r.json().get("hits", {}).get("hits", [])
+            if not hits:
+                return None
+            h = hits[0]
+            return {"_id": h["_id"], "_index": h.get("_index", ""), **h["_source"]}
+    except Exception as exc:
+        logger.warning("get_alert_by_id failed: %s", exc)
+        return None

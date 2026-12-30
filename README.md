@@ -285,25 +285,111 @@ Agents appear in the **Agents** page of the Cyguru dashboard once they connect.
 
 ## Dashboard Pages
 
-| Page | Description |
-|---|---|
-| Overview | Live summary — open incidents, agent status, alert volume |
-| Incidents | AI-triaged incident list with playbook steps and analyst workflow |
-| Alert Management | Raw Wazuh alerts with filtering and blacklisting |
-| Agents / Agent Management | Enrolled endpoint status and health |
-| AI Analyst | Chat interface for ad-hoc security questions (uses Ollama or Claude) |
-| Threat Detection | Rule-based detection configuration |
-| MITRE ATT&CK | Alert mapping to MITRE tactics and techniques |
-| Vulnerabilities | CVE tracking across your environment |
-| Security Analytics | Trend charts and event statistics |
-| Threat Intelligence | External IoC and threat feed management |
-| Compliance | Compliance check results (CIS, PCI-DSS, etc.) |
-| Organizations | Multi-tenant org management (SUPER_ADMIN only) |
-| Users / Roles | User management and RBAC |
-| Integrations | External tool connections |
-| Scheduler | Background job status and manual trigger |
-| Audit Logs | Full admin action log |
-| Settings | Global platform configuration |
+The dashboard is organized into five sidebar sections. All chart components use **recharts**; all alert detail views use the shared **AlertDrawer** (600 px right-side slide-over backed by a live OpenSearch document fetch).
+
+---
+
+### Overview
+
+**Dashboard** (`/overview`)
+Landing page and health summary. KPI cards for Organizations, Users, and Monitored Agents. When Wazuh is connected, shows last-24 h alert severity counts (Critical / High / Medium / Low), each linking to the relevant operational page. Quick nav cards to Security Events, Incidents, and Vulnerabilities. If Wazuh is not yet connected, shows an empty state with a "Connect Wazuh" button.
+
+**Security Analytics** (`/security-analytics`)
+Deep metrics dashboard. Time range: preset buttons (1 h / 6 h / 24 h / 7 d / 30 d) plus a custom hours input. Five KPI cards (Total, Critical, High, Medium, Low). Full-width gradient area chart of alert volume over time. Severity donut. Horizontal bar charts for top rule groups, top agents, and top rule descriptions. All data from `/wazuh/alerts/stats?time_range=X`.
+
+**Threat Intelligence** (`/threat-intelligence`)
+Threat correlation and pattern view. Same time range presets. Stacked area chart timeline (Critical / High / Medium / Low bands). Three-column grid: top source IPs (red bars), top MITRE technique IDs (purple bars), top targeted agents (yellow bars). MITRE radar chart + severity donut. Each panel has a **Pin** button — pinned state saved to `localStorage` and rendered in a separate section at the top. Search bar filters all three lists client-side. Data from `/wazuh/threat-intel?time_range=X`.
+
+---
+
+### Security Operations
+
+**Threat Detection** (`/threat-detection`)
+Alert blacklist manager. Suppress noisy / false-positive Wazuh alerts by rule ID. Each entry records a reason, an optional expiry date, and a status indicator. Expired entries are highlighted. The `check_expired_blacklists` scheduler job cleans these up automatically.
+
+**Incidents & Alerts** (`/incidents`)
+AI-triaged incident queue. Severity donut + status bar chart (open / investigating / resolved / false_positive). Time lookback filter (1 h → All). Paginated table (50 per page) with severity badge, title, category, agent, MITRE IDs, and timestamp. Click any row to expand inline: AI verdict, confidence score, reasoning, analysis steps, analyst notes (editable), and a **View Raw Alert** button that opens the **AlertDrawer** with the full OpenSearch document.
+
+**Alert Management** (`/alert-management`)
+Raw alert browser with full filtering. Top rule groups bar chart + severity donut computed from the current page. Twenty-four rule-group chip filters (authentication, sudo, sshd, web, FIM, SCA, Suricata, MS Defender, PowerShell, etc.). Severity, free-text search, time range, and agent filters. Paginated — click any row to open the **AlertDrawer**.
+
+**Security Events** (`/events`)
+General-purpose real-time event stream. Severity bar chart (Critical / High / Medium / Low). Time range, severity filter, free-text search. Paginated alert table. Click any row → **AlertDrawer**.
+
+**Network Monitoring** (`/network`)
+Network-focused alert view filtered to firewall, web, IDS, Suricata, Snort, Apache, Nginx, squid, and syslog rule groups. Severity donut + category bar + top agents bar + volume area chart. Table shows Src IP and Dst IP columns (extracted from alert data fields). Time range selector. Click any row → **AlertDrawer**.
+
+**Endpoint Security** (`/endpoints`)
+Wazuh agent health dashboard. Status donut (active / disconnected / pending / never_connected), OS platform bar chart, agent version bar chart. Auto-fill card grid — each card shows status icon, last keepalive, OS, and IP. Click a card to expand an inline detail panel with groups, manager, node, and architecture. Free-text search and status filter.
+
+**Vulnerability Management** (`/vulnerabilities`)
+CVE tracking per agent. Left panel: agent list with Critical / High / Medium / Low pill counts. Click an agent to load its CVEs on the right. Each CVE shows ID, severity badge, package name/version, CVSS score, description, and NVD link. AI-enriched entries add a curated title, "why it matters," and remediation steps. Defaults to showing Critical + High only.
+
+**Attack Surface** (`/attack-surface`)
+Configuration and file integrity change tracking. Covers rule groups: syscheck, rootcheck, SCA, policy_monitoring, FIM. Category bar chart + severity donut + top agents bar. Time range selector. Table has a File/Path column and a colored category chip per row (rootcheck = red, syscheck/FIM = orange, SCA = yellow). Click any row → **AlertDrawer**.
+
+**Policies & Compliance** (`/compliance`)
+SCA (Security Configuration Assessment) dashboard. Five KPI cards (Policies Scanned, Avg Score, Failed Checks, Critical Issues, High Issues). Policy scores bar chart + severity donut + category horizontal bar. Policy cards with animated progress bars. Expandable failed checks table with enriched descriptions, remediation steps, and compliance framework tags (PCI-DSS, HIPAA, NIST-800-53, CIS). **View Related Alerts in OpenSearch** button fetches matching SCA alerts for the selected check; each result opens the **AlertDrawer**.
+
+---
+
+### Platform Management
+
+**Organizations** (`/organizations`) — SUPER_ADMIN only
+Multi-tenant management. Lists all organizations with status, slug, and linked Wazuh manager. Expandable rows show manager IPs/ports. Create org modal + create/edit Wazuh manager modal (internal IP, external IP, OpenSearch IP, API port, credentials). Full CRUD.
+
+**Users & Teams** (`/users`)
+User roster — SUPER_ADMIN sees all orgs, everyone else sees their own org. Role-coloured badges (Super Admin = purple, Admin = red, Analyst = blue, Viewer = gray). Create user (email, full name, password, role, org), toggle active/inactive, delete with confirmation. MFA enabled indicator per user.
+
+**Agent Management** (`/agent-management`)
+Wazuh agent enrollment wizard. Shows manager connection details. OS selector (Debian/Ubuntu, RHEL/CentOS, Windows, macOS). Generates the exact install command for the chosen OS with manager IP/port pre-filled. One-click copy.
+
+**Assets & Infrastructure** (`/assets`)
+Per-agent inventory viewer. Agent selector, then three tabs — **Hardware** (CPU, RAM, board), **Packages** (searchable paginated installed packages list), **Ports** (open ports with process and state).
+
+**Integrations** (`/integrations`)
+Email relay setup. Supported: Resend, Brevo, SendGrid, Mailgun, raw SMTP. Each card shows free-tier limits, fields for credentials and sender address, and a test email button with live result. Coming-soon cards for Slack, PagerDuty, Jira, Webhooks, and Microsoft Teams.
+
+**Roles & Permissions** (`/roles`)
+Read-only role reference. Four cards — Super Admin, Org Admin, Org Analyst, Org Viewer — each showing the permission list and a live user count pulled from `/admin/role-stats`.
+
+---
+
+### Intelligence
+
+**Alert Rules** (`/rules`)
+Wazuh rule browser (500 per page). Filter by severity, rule group, enabled/disabled status, and free-text. Expandable rows show rule level, groups, source file, MITRE ATT&CK IDs/tactics/techniques, and compliance mappings (PCI-DSS, GDPR, HIPAA, NIST-800-53).
+
+**MITRE ATT&CK** (`/mitre`)
+Full MITRE framework explorer with five tabs: **Tactics** (all 14 with technique counts), **Techniques** (searchable, filterable by tactic, expandable with sub-techniques and detection hints), **Groups** (threat actor groups with aliases), **Software** (malware/tools), **Mitigations**. Each tactic has a unique color.
+
+**AI Analyst** (`/ai-analyst`)
+Conversational security assistant backed by Ollama or Claude (whichever is configured). Streaming chat. Quick-prompt chips for common queries. Markdown rendering. Conversation history in-session, clear button. Status card shows provider, model, and connectivity.
+
+---
+
+### System
+
+**Scheduler** (`/scheduler`)
+APScheduler job management. Lists all 6 background jobs (alert_bot, incident_sync, delete_non_matched_agents, check_expired_blacklists, check_disconnected_never, automated_backup) with name, interval (formatted as X h Y m), next run time, and active/paused status badge. Click the interval to edit it inline. Auto-refreshes every 10 seconds.
+
+**Audit Logs** (`/audit-logs`)
+Full admin action log. Every sensitive action recorded with actor email, role, action type, resource type, resource ID, detail, and timestamp. Filter by action type and resource type. Color-coded action badges. Paginated.
+
+**Email & Notifications** (`/notifications`)
+Email system status and inbox. Shows whether running in Mailpit (dev capture) or real relay mode, with host/port/TLS/sender config. Inbox lists all sent emails — click to preview HTML or plain-text body. Send a test email from the UI.
+
+**Caching** (`/redis`)
+Redis operations dashboard. Health stats: version, uptime, connected clients, memory usage vs peak, hit rate %, total keys, ops/sec, expired/evicted keys. Key browser with search and type filter. Click any key to inspect the full value. Delete individual keys with confirmation.
+
+**Settings** (`/settings`)
+Personal account settings. Edit display name, change password, enable/disable MFA (QR code TOTP flow), and pick an accent color (8 options: Blue, Indigo, Violet, Rose, Orange, Amber, Emerald, Cyan) — persisted to `localStorage` and applied globally across the sidebar.
+
+---
+
+### AlertDrawer (shared component)
+
+A 600 px right-side slide-over present on Incidents, Alert Management, Security Events, Network Monitoring, Attack Surface, and Policies & Compliance. Fetches the full raw OpenSearch document for any alert via `GET /wazuh/alerts/{alert_id}` and renders a quick-fields grid (timestamp, index, alert ID, location) plus an interactive JSON tree where every node can be expanded or collapsed.
 
 ---
 

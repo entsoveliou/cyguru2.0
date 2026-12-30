@@ -48,7 +48,7 @@ export default function OverviewPage() {
         .catch(() => setStats({ organizations: 1, users: 0, agents: 0 }))
         .finally(() => setLoading(false));
     }
-    api.get<WazuhSummary>("/wazuh/summary")
+    api.get<WazuhSummary>("/wazuh/summary?time_range=24h")
       .then(s => setSummary(s))
       .catch(() => setSummary(null))
       .finally(() => setWLoading(false));
@@ -65,7 +65,7 @@ export default function OverviewPage() {
     <div style={{ padding:"20px 24px",display:"flex",flexDirection:"column",gap:"14px" }}>
       <div>
         <h1 style={{ fontSize:"17px",fontWeight:800,color:C.txPrimary,margin:0 }}>Security Overview</h1>
-        <p style={{ fontSize:"12px",color:C.txMuted,margin:"3px 0 0" }}>Platform summary — real-time security posture</p>
+        <p style={{ fontSize:"12px",color:C.txMuted,margin:"3px 0 0" }}>Last 24 hours — real-time security posture</p>
       </div>
 
       {/* Platform KPIs */}

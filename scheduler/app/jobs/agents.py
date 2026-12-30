@@ -19,7 +19,7 @@ async def delete_non_matched_agents():
                     wazuh_ids = {a["id"] for a in await get_wazuh_agents(manager, db)}
                     result = await db.execute(
                         text("""
-                            SELECT id, wazuh_agent_id FROM organization_agents
+                            SELECT organization_agents.id, organization_agents.wazuh_agent_id FROM organization_agents
                             JOIN organizations ON organization_agents.organization_id = organizations.id
                             WHERE organizations.wazuh_manager_id = :mid
                         """),

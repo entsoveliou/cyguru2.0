@@ -9,8 +9,10 @@ from jose import jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy.exc import IntegrityError
+
 from app.database import AsyncSessionLocal
-from app.models.db_models import User, UserRole, RefreshToken
+from app.models.db_models import User, UserRole, RefreshToken, Organization
 from app.settings import settings
 
 
@@ -95,18 +97,33 @@ def verify_mfa_code(secret: str, code: str) -> bool:
 
 async def create_super_admin_if_not_exists() -> None:
     async with AsyncSessionLocal() as db:
-        result = await db.execute(
-            select(User).where(User.role == UserRole.SUPER_ADMIN)
-        )
-        if result.scalar_one_or_none():
-            return
+        # Ensure a default organization exists (handle concurrent workers gracefully)
+        org_result = await db.execute(select(Organization).where(Organization.slug == "default"))
+        org = org_result.scalar_one_or_none()
+        if not org:
+            try:
+                org = Organization(name="Default Organization", slug="default")
+                db.add(org)
+                await db.flush()
+            except IntegrityError:
+                await db.rollback()
+                org_result = await db.execute(select(Organization).where(Organization.slug == "default"))
+                org = org_result.scalar_one()
 
-        admin = User(
-            email=settings.super_admin_email,
-            hashed_password=hash_password(settings.super_admin_password),
-            full_name=settings.super_admin_full_name,
-            role=UserRole.SUPER_ADMIN,
-            is_active=True,
-        )
-        db.add(admin)
+        # Create super admin if not present, or assign org if missing
+        result = await db.execute(select(User).where(User.role == UserRole.SUPER_ADMIN))
+        admin = result.scalar_one_or_none()
+        if not admin:
+            admin = User(
+                email=settings.super_admin_email,
+                hashed_password=hash_password(settings.super_admin_password),
+                full_name=settings.super_admin_full_name,
+                role=UserRole.SUPER_ADMIN,
+                is_active=True,
+                organization_id=org.id,
+            )
+            db.add(admin)
+        elif not admin.organization_id:
+            admin.organization_id = org.id
+
         await db.commit()

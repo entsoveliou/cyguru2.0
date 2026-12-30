@@ -1,0 +1,13 @@
+# One-time certificate generation for Wazuh single-node.
+# Run from the cyguru2 root:
+#   docker compose -f wazuh/generate-certs.yml run --rm generator
+#
+# This writes PEM files to ./wazuh/config/wazuh_indexer_ssl_certs/
+
+services:
+  generator:
+    image: wazuh/wazuh-certs-generator:0.0.2
+    hostname: wazuh-certs-generator
+    volumes:
+      - ./config/wazuh_indexer_ssl_certs/:/certificates/
+      - ./config/certs.yml:/config/certs.yml

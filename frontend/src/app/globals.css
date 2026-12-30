@@ -1,0 +1,198 @@
+@import "tailwindcss";
+
+/* ══════════════════════════════════════════════════════════════
+   CYGURU SOC PLATFORM — Design System
+   Enterprise Dark Theme
+   ══════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── Core backgrounds ── */
+  --bg-main:      #090E18;
+  --bg-sidebar:   #0D1421;
+  --bg-card:      #131D2D;
+  --bg-secondary: #182438;
+  --bg-hover:     #1E2D40;
+  --bg-active:    #1A3050;
+
+  /* ── Borders ── */
+  --border:       #243247;
+  --border-lg:    #2D3E55;
+  --border-sm:    #1A2535;
+
+  /* ── Primary accent ── */
+  --accent:       #3B82F6;
+  --accent-hover: #2563EB;
+  --accent-dim:   rgba(59,130,246,0.12);
+  --accent-glow:  rgba(59,130,246,0.22);
+
+  /* ── Severity ── */
+  --critical:     #EF4444;
+  --critical-dim: rgba(239,68,68,0.12);
+  --high:         #F97316;
+  --high-dim:     rgba(249,115,22,0.12);
+  --medium:       #F59E0B;
+  --medium-dim:   rgba(245,158,11,0.10);
+  --low:          #3B82F6;
+  --low-dim:      rgba(59,130,246,0.12);
+  --info:         #06B6D4;
+  --info-dim:     rgba(6,182,212,0.12);
+  --healthy:      #22C55E;
+  --healthy-dim:  rgba(34,197,94,0.10);
+
+  /* ── Text ── */
+  --tx-primary:   #E5E7EB;
+  --tx-secondary: #94A3B8;
+  --tx-muted:     #64748B;
+  --tx-hint:      #475569;
+
+  /* ── Charts ── */
+  --c1: #3B82F6;
+  --c2: #8B5CF6;
+  --c3: #06B6D4;
+  --c4: #22C55E;
+  --c5: #F59E0B;
+  --c6: #EF4444;
+}
+
+/* ── Reset ──────────────────────────────────────────────────── */
+*,*::before,*::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg-main);
+  color: var(--tx-primary);
+  font-family: var(--font-sans), 'DM Sans', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-size: 13px;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+/* ── Cards ──────────────────────────────────────────────────── */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.card-hover { transition: border-color 0.15s, background 0.15s; }
+.card-hover:hover { border-color: var(--border-lg); background: var(--bg-secondary); }
+
+/* ── Buttons ────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 6px; font-size: 12px;
+  font-weight: 600; cursor: pointer; border: none;
+  font-family: inherit; transition: all 0.15s; line-height: 1;
+  white-space: nowrap;
+}
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-ghost { background: var(--bg-secondary); color: var(--tx-secondary); border: 1px solid var(--border); }
+.btn-ghost:hover { color: var(--tx-primary); border-color: var(--border-lg); background: var(--bg-hover); }
+.btn-danger { background: transparent; color: var(--critical); border: 1px solid rgba(239,68,68,0.3); }
+.btn-danger:hover { background: var(--critical-dim); }
+.btn-sm { padding: 4px 9px; font-size: 11px; }
+.btn-xs { padding: 3px 7px; font-size: 10px; }
+
+/* ── Inputs ─────────────────────────────────────────────────── */
+.input {
+  background: var(--bg-secondary); border: 1px solid var(--border);
+  border-radius: 6px; padding: 7px 10px; font-size: 12px;
+  color: var(--tx-primary); outline: none; font-family: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s; width: 100%;
+}
+.input::placeholder { color: var(--tx-muted); }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+
+/* ── Severity badges ────────────────────────────────────────── */
+.sev {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 7px; border-radius: 4px;
+  font-size: 10px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.sev-critical { background: var(--critical-dim); color: var(--critical); border: 1px solid rgba(239,68,68,0.25); }
+.sev-high     { background: var(--high-dim);     color: var(--high);     border: 1px solid rgba(249,115,22,0.25); }
+.sev-medium   { background: var(--medium-dim);   color: var(--medium);   border: 1px solid rgba(245,158,11,0.22); }
+.sev-low      { background: var(--low-dim);      color: var(--low);      border: 1px solid rgba(59,130,246,0.25); }
+.sev-info     { background: var(--info-dim);     color: var(--info);     border: 1px solid rgba(6,182,212,0.25); }
+.sev-healthy  { background: var(--healthy-dim);  color: var(--healthy);  border: 1px solid rgba(34,197,94,0.22); }
+.sev-muted    { background: rgba(255,255,255,0.05); color: var(--tx-secondary); border: 1px solid var(--border); }
+
+/* ── Status dots ────────────────────────────────────────────── */
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.dot-green  { background: var(--healthy);  box-shadow: 0 0 5px rgba(34,197,94,0.6); }
+.dot-red    { background: var(--critical); box-shadow: 0 0 5px rgba(239,68,68,0.6); }
+.dot-yellow { background: var(--medium);   box-shadow: 0 0 5px rgba(245,158,11,0.6); }
+.dot-gray   { background: var(--tx-muted); }
+.dot-blue   { background: var(--accent);   box-shadow: 0 0 5px rgba(59,130,246,0.6); }
+.dot-pulse  { animation: pulse-dot 2s ease-in-out infinite; }
+
+/* ── Tables ─────────────────────────────────────────────────── */
+.tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tbl thead tr { border-bottom: 1px solid var(--border); }
+.tbl th {
+  text-align: left; padding: 9px 12px;
+  color: var(--tx-muted); font-weight: 600;
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.tbl td {
+  padding: 10px 12px; border-bottom: 1px solid var(--border-sm);
+  color: var(--tx-secondary); vertical-align: middle;
+}
+.tbl tbody tr:last-child td { border-bottom: none; }
+.tbl tbody tr { transition: background 0.1s; cursor: pointer; }
+.tbl tbody tr:hover td { background: var(--bg-hover); color: var(--tx-primary); }
+
+/* ── Progress ───────────────────────────────────────────────── */
+.prog { height: 4px; background: var(--bg-secondary); border-radius: 2px; overflow: hidden; }
+.prog-fill { height: 100%; border-radius: 2px; transition: width 0.4s ease; }
+
+/* ── Mono ───────────────────────────────────────────────────── */
+.mono { font-family: var(--font-mono), 'DM Mono', 'Fira Code', monospace; }
+
+/* ── Scrollbar ──────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-lg); }
+
+/* ── Animations ─────────────────────────────────────────────── */
+@keyframes pulse-dot {
+  0%,100% { opacity:1; transform:scale(1); }
+  50%      { opacity:0.4; transform:scale(0.85); }
+}
+@keyframes fade-in {
+  from { opacity:0; transform:translateY(4px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.anim-fade { animation: fade-in 0.2s ease-out; }
+.anim-spin { animation: spin 1s linear infinite; }
+
+/* ── Tooltip wrapper ────────────────────────────────────────── */
+.tipbox {
+  background: var(--bg-card); border: 1px solid var(--border-lg);
+  border-radius: 6px; padding: 7px 10px; font-size: 11px;
+  color: var(--tx-primary); pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5); white-space: nowrap;
+}
+
+/* ── Section header ─────────────────────────────────────────── */
+.section-label {
+  font-size: 10px; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--tx-muted);
+}
+
+/* ── Divider ────────────────────────────────────────────────── */
+.divider { height: 1px; background: var(--border); }
+
+/* ── Chart default text ─────────────────────────────────────── */
+.recharts-text { fill: var(--tx-muted) !important; font-size: 11px !important; }
+.recharts-cartesian-axis-tick-value { fill: var(--tx-muted) !important; }

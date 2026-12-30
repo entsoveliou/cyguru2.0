@@ -1,0 +1,9 @@
+nodes:
+  indexer:
+    - name: wazuh-indexer
+
+  server:
+    - name: wazuh-manager
+
+  dashboard:
+    - name: wazuh-dashboard

@@ -1,0 +1,23 @@
+---
+_meta:
+  type: "internalusers"
+  config_version: 2
+
+# The admin user (password set via INDEXER_PASSWORD env var at startup)
+admin:
+  hash: "$2y$12$VT81V8/FTDGttdFFqHm19OBPSpvXvXo3FYvgZAdlMOoMMGou6zcre"
+  reserved: true
+  hidden: false
+  backend_roles:
+    - "admin"
+  attributes: {}
+  static: false
+
+# The kibanaserver user (password set via DASHBOARD_PASSWORD env var at startup)
+kibanaserver:
+  hash: "$2y$12$GVPGhPm2WZIsJVw4hPQIoOHt765T3UM6qn4.hMX9dGoBZ2gZ1TFLu"
+  reserved: true
+  hidden: false
+  description: "Wazuh Dashboard service user"
+  attributes: {}
+  static: false

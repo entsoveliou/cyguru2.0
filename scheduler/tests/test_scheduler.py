@@ -20,7 +20,7 @@ async def test_health_endpoint(client):
 
 async def test_all_jobs_registered(client):
     resp = await client.get("/health")
-    assert resp.json()["jobs"] == 5  # alert_bot, delete_non_matched, expired_blacklists, disconnected_never, automated_backup
+    assert resp.json()["jobs"] == 6  # alert_bot, delete_non_matched, expired_blacklists, disconnected_never, incident_sync, automated_backup
 
 
 # ── Admin UI ─────────────────────────────────────────────────────────────────

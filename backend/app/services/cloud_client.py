@@ -103,3 +103,20 @@ async def get_triage(rule_id: str) -> Optional[dict]:
 async def batch_triage(rule_ids: list[str]) -> dict[str, dict]:
     result = await _post("/triage/batch", {"rule_ids": rule_ids})
     return result or {}
+
+
+# ── Investigation templates ───────────────────────────────────────────────────
+
+async def get_all_investigation_templates() -> dict[str, dict]:
+    """Fetch all 20 investigation templates keyed by rule_group in one call."""
+    result = await _get("/template/all")
+    return result or {}
+
+
+async def get_investigation_template(rule_group: str) -> Optional[dict]:
+    return await _get(f"/template/{rule_group}")
+
+
+async def batch_investigation_templates(rule_groups: list[str]) -> dict[str, dict]:
+    result = await _post("/template/batch", {"rule_groups": rule_groups})
+    return result or {}

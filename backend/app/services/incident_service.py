@@ -102,23 +102,25 @@ async def sync_incidents_for_manager(
 
     triage_configs = await triage_service.load_triage_configs()
 
-    # Load investigation templates keyed by rule_group
-    investigation_templates: dict[str, dict] = {}
-    async with KnowledgeSessionLocal() as kdb:
-        tmpl_rows = (await kdb.execute(sa_select(InvestigationTemplate))).scalars().all()
-        for tmpl in tmpl_rows:
-            investigation_templates[tmpl.rule_group] = {
-                "rule_group":               tmpl.rule_group,
-                "display_name":             tmpl.display_name,
-                "threat_description":       tmpl.threat_description,
-                "kill_chain_phase":         tmpl.kill_chain_phase,
-                "investigation_questions":  tmpl.investigation_questions,
-                "threat_indicators":        tmpl.threat_indicators,
-                "benign_indicators":        tmpl.benign_indicators,
-                "required_tool_calls":      tmpl.required_tool_calls,
-                "threat_types":             tmpl.threat_types,
-                "escalation_criteria":      tmpl.escalation_criteria,
-            }
+    # Load investigation templates — cloud first, local DB fallback
+    from app.services.cloud_client import get_all_investigation_templates
+    investigation_templates: dict[str, dict] = await get_all_investigation_templates()
+    if not investigation_templates:
+        async with KnowledgeSessionLocal() as kdb:
+            tmpl_rows = (await kdb.execute(sa_select(InvestigationTemplate))).scalars().all()
+            for tmpl in tmpl_rows:
+                investigation_templates[tmpl.rule_group] = {
+                    "rule_group":               tmpl.rule_group,
+                    "display_name":             tmpl.display_name,
+                    "threat_description":       tmpl.threat_description,
+                    "kill_chain_phase":         tmpl.kill_chain_phase,
+                    "investigation_questions":  tmpl.investigation_questions,
+                    "threat_indicators":        tmpl.threat_indicators,
+                    "benign_indicators":        tmpl.benign_indicators,
+                    "required_tool_calls":      tmpl.required_tool_calls,
+                    "threat_types":             tmpl.threat_types,
+                    "escalation_criteria":      tmpl.escalation_criteria,
+                }
 
     created = skipped = errors = false_positives = 0
 

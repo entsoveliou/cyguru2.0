@@ -218,6 +218,14 @@ class Incident(Base):
     analysis_reasoning = Column(Text, nullable=True)
     analysis_method = Column(String(10), nullable=True)                # llm|static|triage
     analysis_iterations = Column(Integer, nullable=True)
+    # Structured L1 report — populated by the agentic analysis pipeline
+    l1_threat_type      = Column(String(100), nullable=True)   # brute_force|credential_theft|...
+    l1_kill_chain_phase = Column(String(100), nullable=True)   # initial_access|execution|...
+    l1_affected_assets  = Column(Text, nullable=True)          # JSON array
+    l1_indicators       = Column(Text, nullable=True)          # JSON array of IOC strings
+    l1_immediate_actions = Column(Text, nullable=True)         # JSON array of action strings
+    l1_escalate_to_l2   = Column(Boolean, nullable=True, default=False)
+    l1_summary          = Column(Text, nullable=True)          # structured narrative paragraph
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     resolved_at = Column(DateTime, nullable=True)

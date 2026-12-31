@@ -102,3 +102,30 @@ class SCACheckDefinition(KnowledgeBase):
     tags             = Column(String(300), nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class InvestigationTemplate(KnowledgeBase):
+    """
+    Per-rule-group L1 investigation guidance injected into the agentic LLM prompt.
+
+    Each template defines the standard SOC thinking for a class of Wazuh rule groups:
+    what questions to answer, what constitutes a real threat vs. a false positive,
+    what tools to call, and when to escalate to L2.
+    """
+    __tablename__ = "investigation_template"
+
+    id                   = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    rule_group           = Column(String(100), unique=True, nullable=False, index=True)
+    display_name         = Column(String(200), nullable=False)
+    threat_description   = Column(Text, nullable=False)        # what this group covers
+    kill_chain_phase     = Column(String(100), nullable=True)  # typical MITRE kill chain phase
+    # JSON arrays stored as text
+    investigation_questions = Column(Text, nullable=False)     # ["Q1", "Q2", ...]
+    threat_indicators       = Column(Text, nullable=False)     # what makes it a real threat
+    benign_indicators       = Column(Text, nullable=False)     # what makes it a false positive
+    required_tool_calls     = Column(Text, nullable=True)      # ["get_related_alerts", ...]
+    threat_types            = Column(Text, nullable=True)      # ["brute_force", "cred_stuffing", ...]
+    escalation_criteria     = Column(Text, nullable=True)      # when to escalate to L2
+
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)

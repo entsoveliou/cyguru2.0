@@ -45,6 +45,16 @@ def _base_query(user: User):
     return q
 
 
+def _parse_json_field(value: str | None) -> list:
+    if not value:
+        return []
+    try:
+        result = json.loads(value)
+        return result if isinstance(result, list) else []
+    except Exception:
+        return []
+
+
 def _serialize(incident: Incident) -> dict:
     alert_data_parsed = None
     if incident.alert_data:
@@ -79,6 +89,14 @@ def _serialize(incident: Incident) -> dict:
         "analysis_reasoning": incident.analysis_reasoning,
         "analysis_method": incident.analysis_method,
         "analysis_iterations": incident.analysis_iterations,
+        # Structured L1 report
+        "l1_threat_type":       getattr(incident, "l1_threat_type", None),
+        "l1_kill_chain_phase":  getattr(incident, "l1_kill_chain_phase", None),
+        "l1_affected_assets":   _parse_json_field(getattr(incident, "l1_affected_assets", None)),
+        "l1_indicators":        _parse_json_field(getattr(incident, "l1_indicators", None)),
+        "l1_immediate_actions": _parse_json_field(getattr(incident, "l1_immediate_actions", None)),
+        "l1_escalate_to_l2":    getattr(incident, "l1_escalate_to_l2", False),
+        "l1_summary":           getattr(incident, "l1_summary", None),
         "assigned_to": str(incident.assigned_to) if incident.assigned_to else None,
         "notes": incident.notes,
         "created_at": incident.created_at.isoformat(),

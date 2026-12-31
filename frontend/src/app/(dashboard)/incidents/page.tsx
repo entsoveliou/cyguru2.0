@@ -51,6 +51,14 @@ interface Incident {
   analysis_reasoning: string | null;
   analysis_method: string | null;
   analysis_iterations: number | null;
+  // Structured L1 report
+  l1_threat_type: string | null;
+  l1_kill_chain_phase: string | null;
+  l1_affected_assets: string[] | null;
+  l1_indicators: string[] | null;
+  l1_immediate_actions: string[] | null;
+  l1_escalate_to_l2: boolean | null;
+  l1_summary: string | null;
   assigned_to: string | null;
   notes: string | null;
   created_at: string;
@@ -379,7 +387,13 @@ export default function IncidentsPage() {
                         <td>
                           <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
                             {inc.analysis_verdict ? <Badge label={inc.analysis_verdict.replace(/_/g, " ")} color={vc} /> : <span style={{ color: C.txMuted, fontSize: "10px" }}>—</span>}
-                            <MethodPill method={inc.analysis_method} iterations={inc.analysis_iterations} />
+                            <div style={{ display: "flex", gap: "3px", flexWrap: "wrap" }}>
+                              <MethodPill method={inc.analysis_method} iterations={inc.analysis_iterations} />
+                              {inc.l1_escalate_to_l2 && <span style={{ fontSize: "9px", padding: "1px 5px", borderRadius: "3px", background: `${C.critical}1a`, color: C.critical, fontWeight: 700 }}>L2</span>}
+                            </div>
+                            {inc.l1_threat_type && inc.l1_threat_type !== "unknown" && (
+                              <span style={{ fontSize: "9px", color: C.high, fontFamily: "monospace" }}>{inc.l1_threat_type.replace(/_/g, " ")}</span>
+                            )}
                           </div>
                         </td>
                         <td><span style={{ fontSize: "11px", color: C.txSecondary }}>{inc.category ?? "—"}</span></td>
@@ -455,19 +469,91 @@ export default function IncidentsPage() {
             </div>
 
             {selected.analysis_verdict && (
-              <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: "6px", padding: "12px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+              <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: "6px", padding: "12px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                {/* Header row */}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                     <BrainCircuit size={12} style={{ color: C.accent }} />
-                    <span style={{ fontSize: "10px", fontWeight: 600, color: C.txMuted, textTransform: "uppercase", letterSpacing: "0.06em" }}>AI Analysis</span>
+                    <span style={{ fontSize: "10px", fontWeight: 700, color: C.txMuted, textTransform: "uppercase", letterSpacing: "0.06em" }}>L1 Analysis Report</span>
                   </div>
                   <MethodPill method={selected.analysis_method} iterations={selected.analysis_iterations} />
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: selected.analysis_reasoning ? "8px" : "0" }}>
+
+                {/* Verdict + confidence + escalation flag */}
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                   <Badge label={selected.analysis_verdict.replace(/_/g, " ").toUpperCase()} color={verdictColor(selected.analysis_verdict)} />
                   {selected.analysis_confidence !== null && <span style={{ fontSize: "10px", color: C.txMuted }}>{selected.analysis_confidence}% confidence</span>}
+                  {selected.l1_escalate_to_l2 && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "10px", fontWeight: 700, color: C.critical, background: `${C.critical}18`, border: `1px solid ${C.critical}40`, borderRadius: "4px", padding: "2px 6px" }}>
+                      ⬆ ESCALATE TO L2
+                    </span>
+                  )}
                 </div>
-                {selected.analysis_reasoning && <div style={{ fontSize: "11px", color: C.txSecondary, lineHeight: 1.6, marginTop: "4px" }}>{selected.analysis_reasoning}</div>}
+
+                {/* Threat classification row */}
+                {(selected.l1_threat_type || selected.l1_kill_chain_phase) && (
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    {selected.l1_threat_type && selected.l1_threat_type !== "unknown" && (
+                      <span style={{ fontSize: "10px", padding: "2px 7px", borderRadius: "4px", background: `${C.high}1a`, color: C.high, border: `1px solid ${C.high}30`, fontWeight: 600 }}>
+                        {selected.l1_threat_type.replace(/_/g, " ")}
+                      </span>
+                    )}
+                    {selected.l1_kill_chain_phase && selected.l1_kill_chain_phase !== "unknown" && (
+                      <span style={{ fontSize: "10px", padding: "2px 7px", borderRadius: "4px", background: `${C.medium}1a`, color: C.medium, border: `1px solid ${C.medium}30` }}>
+                        {selected.l1_kill_chain_phase.replace(/_/g, " ")}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Summary */}
+                {(selected.l1_summary || selected.analysis_reasoning) && (
+                  <div style={{ fontSize: "11px", color: C.txSecondary, lineHeight: 1.6, borderLeft: `2px solid ${C.accent}40`, paddingLeft: "10px" }}>
+                    {selected.l1_summary || selected.analysis_reasoning}
+                  </div>
+                )}
+
+                {/* Indicators */}
+                {selected.l1_indicators && selected.l1_indicators.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: "9px", color: C.txMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: "5px" }}>Evidence</div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                      {selected.l1_indicators.map((ind, i) => (
+                        <div key={i} style={{ display: "flex", gap: "7px", alignItems: "flex-start", fontSize: "11px", color: C.txSecondary, lineHeight: 1.5 }}>
+                          <span style={{ color: C.critical, flexShrink: 0, marginTop: "2px" }}>▸</span>
+                          {ind}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Affected assets */}
+                {selected.l1_affected_assets && selected.l1_affected_assets.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: "9px", color: C.txMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: "5px" }}>Affected Assets</div>
+                    <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+                      {selected.l1_affected_assets.map((a, i) => (
+                        <span key={i} style={{ fontSize: "10px", padding: "2px 7px", borderRadius: "4px", background: `${C.medium}1a`, color: C.medium, border: `1px solid ${C.medium}30`, fontFamily: "monospace" }}>{a}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Immediate actions */}
+                {selected.l1_immediate_actions && selected.l1_immediate_actions.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: "9px", color: C.txMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: "5px" }}>Immediate Actions</div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      {selected.l1_immediate_actions.map((action, i) => (
+                        <div key={i} style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
+                          <div style={{ flexShrink: 0, width: "18px", height: "18px", borderRadius: "50%", background: `${C.healthy}1a`, border: `1px solid ${C.healthy}40`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "9px", fontWeight: 700, color: C.healthy, fontFamily: "monospace", marginTop: "1px" }}>{i + 1}</div>
+                          <div style={{ fontSize: "11px", color: C.txSecondary, lineHeight: 1.5, paddingTop: "1px" }}>{action}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

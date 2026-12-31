@@ -10,6 +10,7 @@ from app.services.auth_service import create_super_admin_if_not_exists
 from app.services.seed_triage_config import seed as seed_triage, seed_playbooks
 from app.services.seed_vuln_definitions import seed_vuln_definitions
 from app.services.seed_sca_definitions import seed_sca_definitions
+from app.services.seed_investigation_templates import seed_investigation_templates
 from app.routers import auth, agents, alerts, organization, admin, wazuh, chat, email, notifications, redis_ui, integrations, audit, incidents
 from app.routers import internal as internal_router
 from app.routers import scheduler_proxy
@@ -33,6 +34,25 @@ async def lifespan(app: FastAPI):
     await _init_db(engine, Base, 123456789)
     await _init_db(knowledge_engine, KnowledgeBase, 123456790)
 
+    # Add L1 report columns to incidents if they don't exist yet (idempotent migration)
+    _l1_columns = [
+        ("l1_threat_type",       "VARCHAR(100)"),
+        ("l1_kill_chain_phase",  "VARCHAR(100)"),
+        ("l1_affected_assets",   "TEXT"),
+        ("l1_indicators",        "TEXT"),
+        ("l1_immediate_actions", "TEXT"),
+        ("l1_escalate_to_l2",    "BOOLEAN DEFAULT FALSE"),
+        ("l1_summary",           "TEXT"),
+    ]
+    async with engine.begin() as conn:
+        for col_name, col_type in _l1_columns:
+            try:
+                await conn.execute(
+                    text(f"ALTER TABLE incidents ADD COLUMN IF NOT EXISTS {col_name} {col_type}")
+                )
+            except Exception:
+                pass  # column already exists or table doesn't exist yet — both fine
+
     await create_super_admin_if_not_exists()
 
     # Seed Cyguru proprietary knowledge into the knowledge DB
@@ -41,6 +61,7 @@ async def lifespan(app: FastAPI):
         await seed_playbooks(db)
         await seed_vuln_definitions(db)
         await seed_sca_definitions(db)
+        await seed_investigation_templates(db)
 
     yield
     await engine.dispose()

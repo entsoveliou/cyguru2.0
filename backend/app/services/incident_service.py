@@ -18,7 +18,7 @@ from sqlalchemy.future import select
 from sqlalchemy import select as sa_select
 
 from app.models.db_models import Incident, WazuhManager
-from app.models.knowledge_models import RulePlaybook
+from app.models.knowledge_models import RulePlaybook, InvestigationTemplate
 from app.knowledge_database import KnowledgeSessionLocal
 from app.services.important_rules import IMPORTANT_RULES, IMPORTANT_RULE_IDS
 from app.services.agentic_analysis_service import analyze_alert
@@ -102,6 +102,24 @@ async def sync_incidents_for_manager(
 
     triage_configs = await triage_service.load_triage_configs()
 
+    # Load investigation templates keyed by rule_group
+    investigation_templates: dict[str, dict] = {}
+    async with KnowledgeSessionLocal() as kdb:
+        tmpl_rows = (await kdb.execute(sa_select(InvestigationTemplate))).scalars().all()
+        for tmpl in tmpl_rows:
+            investigation_templates[tmpl.rule_group] = {
+                "rule_group":               tmpl.rule_group,
+                "display_name":             tmpl.display_name,
+                "threat_description":       tmpl.threat_description,
+                "kill_chain_phase":         tmpl.kill_chain_phase,
+                "investigation_questions":  tmpl.investigation_questions,
+                "threat_indicators":        tmpl.threat_indicators,
+                "benign_indicators":        tmpl.benign_indicators,
+                "required_tool_calls":      tmpl.required_tool_calls,
+                "threat_types":             tmpl.threat_types,
+                "escalation_criteria":      tmpl.escalation_criteria,
+            }
+
     created = skipped = errors = false_positives = 0
 
     for hit in hits:
@@ -161,6 +179,14 @@ async def sync_incidents_for_manager(
         rule_config = triage_configs.get(rule_id)
         severity = meta["severity"]
 
+        # Pick the investigation template that best matches this alert's rule groups
+        alert_rule_groups = rule.get("groups", [])
+        matched_template: dict | None = None
+        for grp in alert_rule_groups:
+            if grp in investigation_templates:
+                matched_template = investigation_templates[grp]
+                break
+
         # ── 1. Pre-LLM deterministic check ───────────────────────────────────
         pre_verdict = triage_service.pre_llm_check(rule_config, src)
 
@@ -179,10 +205,17 @@ async def sync_incidents_for_manager(
                 "reasoning": reasoning,
                 "iterations": 0,
                 "method": "triage",
+                "threat_type": None,
+                "kill_chain_phase": matched_template.get("kill_chain_phase") if matched_template else None,
+                "affected_assets": [],
+                "indicators": [],
+                "immediate_actions": [],
+                "escalate_to_l2": False,
+                "summary": reasoning,
             }
         else:
             # ── 2. Agentic LLM analysis ──────────────────────────────────────
-            llm_result = await analyze_alert(src, manager_creds)
+            llm_result = await analyze_alert(src, manager_creds, investigation_template=matched_template)
 
             if llm_result is not None:
                 # Apply post-LLM guards (confidence / iteration thresholds)
@@ -197,6 +230,13 @@ async def sync_incidents_for_manager(
                     "reasoning": "LLM unavailable — static rule match escalation.",
                     "iterations": None,
                     "method": "static",
+                    "threat_type": None,
+                    "kill_chain_phase": matched_template.get("kill_chain_phase") if matched_template else None,
+                    "affected_assets": [],
+                    "indicators": [],
+                    "immediate_actions": ["Manually review this alert."],
+                    "escalate_to_l2": True,
+                    "summary": "LLM unavailable. Static rule match — manual review required.",
                 }
 
         verdict = final_result["verdict"]
@@ -205,6 +245,10 @@ async def sync_incidents_for_manager(
             false_positives += 1
 
         try:
+            l1_assets = final_result.get("affected_assets", [])
+            l1_indicators = final_result.get("indicators", [])
+            l1_actions = final_result.get("immediate_actions", [])
+
             incident = Incident(
                 organization_id=org_id,
                 title=meta["description"],
@@ -225,6 +269,14 @@ async def sync_incidents_for_manager(
                 analysis_reasoning=final_result.get("reasoning"),
                 analysis_method=final_result.get("method"),
                 analysis_iterations=final_result.get("iterations"),
+                # Structured L1 report
+                l1_threat_type=final_result.get("threat_type"),
+                l1_kill_chain_phase=final_result.get("kill_chain_phase"),
+                l1_affected_assets=json.dumps(l1_assets) if l1_assets else None,
+                l1_indicators=json.dumps(l1_indicators) if l1_indicators else None,
+                l1_immediate_actions=json.dumps(l1_actions) if l1_actions else None,
+                l1_escalate_to_l2=final_result.get("escalate_to_l2", False),
+                l1_summary=final_result.get("summary"),
             )
             db.add(incident)
             await db.flush()

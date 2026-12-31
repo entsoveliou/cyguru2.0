@@ -96,6 +96,155 @@ Controlled by `ANALYSIS_MODE` in `.env`:
 
 ---
 
+## Agentic L1 SOC Analysis
+
+cyguru2 ships a full **Level-1 SOC analyst replacement** built on an agentic AI loop. Rather than a single prompt-and-response, the LLM autonomously calls investigation tools, gathers evidence across multiple turns, and produces a structured report — the same workflow a human L1 analyst follows.
+
+### How It Works
+
+```
+Alert received
+     │
+     ▼
+Load InvestigationTemplate        ← per-rule-group framework from knowledge DB
+     │
+     ▼
+Build system prompt               ← inject template: questions, indicators, escalation criteria
+     │
+     ┌────────────────────────────────────────────┐
+     │  Agentic loop (max 8 iterations)           │
+     │                                            │
+     │  LLM thinks → calls a tool                 │
+     │  ├─ query_opensearch       raw ES query    │
+     │  ├─ get_related_alerts     same agent/time │
+     │  ├─ get_agent_history      host baseline   │
+     │  └─ get_similar_rule_alerts cross-org freq │
+     │                                            │
+     │  Tool result injected → LLM continues      │
+     └────────────────────────────────────────────┘
+     │
+     ▼
+Structured final report           ← parsed from last LLM response
+     │
+     ▼
+Saved to Incident (7 L1 columns)
+```
+
+**LLM provider priority:** Claude API (`claude-haiku-4-5-20251001`) if `ANTHROPIC_API_KEY` is set; falls back to Ollama if Claude is unavailable.
+
+### Structured L1 Report
+
+Every incident analysed by the agentic loop receives a structured report with the following fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `l1_threat_type` | string | Threat classification (e.g. `brute_force`, `ransomware`, `credential_dumping`) |
+| `l1_kill_chain_phase` | string | MITRE ATT&CK kill-chain phase |
+| `l1_affected_assets` | list | IP addresses, usernames, hostnames involved |
+| `l1_indicators` | list | Evidence points that support the verdict |
+| `l1_immediate_actions` | list | Prioritised response steps for the responder |
+| `l1_escalate_to_l2` | boolean | True if L2/IR team should be engaged |
+| `l1_summary` | text | One-paragraph narrative of the incident |
+
+The verdict (`threat` / `false_positive` / `benign`), confidence score (0–100), and reasoning are also stored in existing `analysis_*` columns.
+
+### Investigation Templates — The Knowledge DB Advantage
+
+The **`investigation_template`** table in `cyguru_knowledge` is the core of the system's institutional memory. Each row is a per-rule-group investigation framework that tells the AI *how* to think about a specific attack class:
+
+| Field | Purpose |
+|---|---|
+| `rule_group` | Wazuh rule group this template applies to (e.g. `authentication`, `ransomware`) |
+| `display_name` | Human-readable name |
+| `threat_description` | What this attack class looks like and why it matters |
+| `kill_chain_phase` | Expected MITRE phase for this attack |
+| `investigation_questions` | JSON list of ≥4 questions the AI must answer before closing |
+| `threat_indicators` | JSON list of ≥3 evidence patterns that point toward a real attack |
+| `benign_indicators` | JSON list of ≥2 patterns that point toward a false positive |
+| `required_tool_calls` | JSON list of tools the AI must invoke for this rule group |
+| `threat_types` | JSON list of valid threat type labels |
+| `escalation_criteria` | Prose rule describing when to set `escalate_to_l2 = true` |
+
+**20 templates ship out of the box** covering every major attack category:
+
+| Rule Group | Threat Description |
+|---|---|
+| `authentication` | SSH / PAM brute force and credential stuffing |
+| `malware` | Malware execution and process injection |
+| `syscheck` | File Integrity Monitoring — tampering with system binaries |
+| `rootcheck` | Rootkit and kernel-level persistence detection |
+| `sudo` | Privilege escalation via sudo abuse |
+| `win_malware` | Windows malware — ransomware, Mimikatz, LOLBins |
+| `attack` | Generic Wazuh attack rule alerts |
+| `firewall` | Firewall policy violations and port scans |
+| `syslog` | Anomalous syslog patterns — cron jobs, kernel messages |
+| `vulnerability` | CVE detections with CVSS-based severity |
+| `policy_monitoring` | CIS benchmark / SCA policy violations |
+| `windows` | Windows event log anomalies |
+| `active_directory` | AD attacks — Kerberoasting, DCSync, Golden Ticket |
+| `credential_access` | LSASS dumps, SAM database theft, pass-the-hash |
+| `lateral_movement` | SMB, RDP, PsExec, WMI lateral movement |
+| `persistence` | Scheduled tasks, registry run keys, startup scripts |
+| `exfiltration` | Large outbound transfers, DNS tunnelling, staging |
+| `ransomware` | Mass file encryption, shadow copy deletion |
+| `recon` | Internal network scans, LDAP enumeration |
+| `docker` | Container escapes, privileged containers, image tampering |
+
+Templates are seeded automatically on startup (idempotent — safe to restart multiple workers simultaneously). The table is append-only during normal operation; new templates can be added to `seed_investigation_templates.py` and will be picked up on the next container restart.
+
+### Template Matching
+
+When an alert arrives, `incident_service` loads all templates into an in-memory dict keyed by `rule_group`. The alert's `rule.groups` list is iterated in order and the first matching template wins. If no template matches, the AI still runs — it just operates without the structured investigation framework (generic prompting).
+
+```python
+# first match in alert's rule.groups wins
+matched_template = None
+for grp in alert_rule_groups:
+    if grp in template_map:
+        matched_template = template_map[grp]
+        break
+```
+
+### Test Coverage
+
+The L1 analysis system ships with comprehensive test coverage across three test files:
+
+**`tests/test_agentic_analysis.py`** — 25 unit tests (no LLM or DB calls):
+- Prompt building with and without investigation templates
+- Final report parsing: JSON code blocks, bare JSON, multiline JSON, multiple blocks, invalid verdicts
+- Tool call extraction from LLM responses
+- Report normalisation: missing fields, type coercion, verdict validation, summary fallback
+
+**`tests/test_investigation_templates.py`** — 30+ integration tests (real Postgres via testcontainers):
+- All 20 expected rule groups are seeded
+- No duplicate slugs
+- Required fields present and non-empty
+- All JSON fields parse without error
+- Minimum content requirements (≥4 questions, ≥3 threat indicators, ≥2 benign indicators)
+- Kill chain phases are valid MITRE ATT&CK values
+- Seed idempotency (calling twice produces no duplicates)
+- Template matching logic
+- Specific content assertions: ransomware → `impact` phase; credential_access → mentions LSASS; docker → mentions privileged containers
+
+**`tests/test_incidents.py`** — extended with 9 L1 field tests:
+- All 7 L1 fields present in `GET /incidents/{id}` response
+- L1 fields present in `GET /incidents` list response
+- Null-safe for legacy incidents without L1 data
+- `l1_escalate_to_l2` is a boolean (not string/int)
+- JSON list fields deserialise to `list[str]`
+- Full roundtrip: seed L1 data → retrieve via API → verify every field
+
+```bash
+# Run all L1 tests
+docker compose run --rm backend sh -c \
+  "pip install -q -r requirements-test.txt && \
+   python -m pytest tests/test_agentic_analysis.py \
+                    tests/test_investigation_templates.py \
+                    tests/test_incidents.py -v"
+```
+
+---
+
 ## Quick Start
 
 ### Prerequisites

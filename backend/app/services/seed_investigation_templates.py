@@ -419,6 +419,344 @@ TEMPLATES = [
             "suspicious access or exploitation evidence."
         ),
     },
+    # ── Windows / Active Directory ────────────────────────────────────────────
+    {
+        "rule_group": "windows",
+        "display_name": "Windows Event Log Anomaly",
+        "threat_description": (
+            "Anomalous Windows Security and System event log entries — failed and successful "
+            "logons (4624/4625), account changes (4720/4728/4732), process creation (4688), "
+            "scheduled tasks (4698), service installs (7045), PowerShell (4103/4104)."
+        ),
+        "kill_chain_phase": "execution",
+        "investigation_questions": [
+            "What is the Windows Event ID? What does it represent?",
+            "What account triggered the event? Is it a service account, privileged account, or normal user?",
+            "What process or parent process is associated with the event?",
+            "Is the command-line argument suspicious — base64, download cradles, LOLBin abuse?",
+            "Was this event preceded by an authentication event from an unusual source?",
+            "Are there concurrent Sysmon or Defender events on the same host?",
+        ],
+        "threat_indicators": [
+            "Event triggered by SYSTEM or a service account outside a maintenance window",
+            "PowerShell with -EncodedCommand, -NonInteractive, or download cradle (IEX, DownloadString)",
+            "New service (7045) or scheduled task (4698) created by a non-admin user",
+            "Process spawned from Office, browser, PDF reader, or other non-administrative parent",
+            "Logon type 3 (network) followed by privilege use from an unexpected source",
+            "Event ID 4719 (audit policy changed) or 1102/104 (log cleared)",
+        ],
+        "benign_indicators": [
+            "Known IT management tool (SCCM, Ansible, PDQ, Intune) performing routine operation",
+            "Scheduled maintenance or patch cycle",
+            "Known service account performing its documented function",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history"],
+        "threat_types": ["lolbin_abuse", "scheduled_task_persistence", "service_install", "log_clearing", "powershell_attack"],
+        "escalation_criteria": (
+            "Escalate to L2 if: (1) audit policy was changed or logs cleared, "
+            "(2) new privileged service or scheduled task created, "
+            "(3) PowerShell with encoded/obfuscated command, "
+            "(4) this is a Domain Controller."
+        ),
+    },
+    {
+        "rule_group": "active_directory",
+        "display_name": "Active Directory / Kerberos Attack",
+        "threat_description": (
+            "Active Directory attacks — Kerberoasting, AS-REP Roasting, Pass-the-Hash, "
+            "DCSync, Golden Ticket, privilege escalation in AD, sensitive group membership changes."
+        ),
+        "kill_chain_phase": "privilege_escalation",
+        "investigation_questions": [
+            "What specific AD event occurred — group membership change, Kerberos ticket request, LDAP query?",
+            "Which account or computer object was involved? Is it a service account or privileged account?",
+            "Was a sensitive group modified (Domain Admins, Enterprise Admins, Administrators)?",
+            "Is there evidence of Kerberoasting — multiple TGS requests for different service accounts?",
+            "Is there a DCSync pattern — DRSUAPI replication requests from a non-DC machine?",
+            "What host originated the activity? Is it expected to perform AD operations?",
+        ],
+        "threat_indicators": [
+            "DCSync (DRSUAPI GetNCChanges) from a non-domain-controller",
+            "Multiple Kerberos TGS requests for different SPNs from a single host",
+            "Addition to Domain Admins, Enterprise Admins, or Schema Admins",
+            "LDAP query enumerating all users, groups, or ACLs (reconnaissance)",
+            "Golden or Silver ticket usage — RC4 encryption where AES is expected",
+            "Unexpected machine account creation",
+        ],
+        "benign_indicators": [
+            "Change matches a Change Management ticket",
+            "Known monitoring tool performing LDAP queries (Tenable, Qualys, etc.)",
+            "AD replication between known DCs",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history", "get_similar_rule_alerts"],
+        "threat_types": ["kerberoasting", "dcsync", "golden_ticket", "ad_privilege_escalation", "pass_the_hash"],
+        "escalation_criteria": (
+            "Escalate to L2 immediately for: DCSync, Golden Ticket, Domain Admin group modification, "
+            "or any unauthorized replication. These indicate domain-level compromise."
+        ),
+    },
+    {
+        "rule_group": "credential_access",
+        "display_name": "Credential Dumping / LSASS Attack",
+        "threat_description": (
+            "Credential harvesting from memory — LSASS process access, SAM/NTDS dumping, "
+            "mimikatz patterns, credential manager access, browser credential theft."
+        ),
+        "kill_chain_phase": "credential_access",
+        "investigation_questions": [
+            "What credential store was targeted — LSASS, SAM, NTDS.dit, credential manager, browser?",
+            "What process accessed the credential store? Is it a known attacker tool (mimikatz, procdump, comsvcs.dll)?",
+            "Was the dump process launched from a suspicious parent (cmd, PowerShell, Office)?",
+            "Are there Pass-the-Hash or Pass-the-Ticket indicators shortly after this event?",
+            "What accounts could have been captured — local only, or domain accounts cached on this machine?",
+            "Has the host been isolated, and have credentials been rotated?",
+        ],
+        "threat_indicators": [
+            "LSASS process accessed by a non-system/non-antivirus process",
+            "comsvcs.dll MiniDump, procdump, or Task Manager dump of lsass.exe",
+            "Mimikatz command patterns: sekurlsa, lsadump, kerberos::list",
+            "SAM or NTDS.dit file copied or accessed outside backup tools",
+            "Network logons using NTLM immediately after a potential dump",
+            "Browser credential store accessed by a non-browser process",
+        ],
+        "benign_indicators": [
+            "Known EDR or AV product accessing LSASS for monitoring purposes",
+            "Authorized memory forensics or incident response activity",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history"],
+        "threat_types": ["credential_dumping", "lsass_access", "pass_the_hash", "pass_the_ticket"],
+        "escalation_criteria": (
+            "Escalate to L2 immediately — credential dumping means ALL passwords on the host "
+            "and potentially domain credentials are compromised. Initiate forced password rotation."
+        ),
+    },
+    # ── Lateral Movement ──────────────────────────────────────────────────────
+    {
+        "rule_group": "lateral_movement",
+        "display_name": "Lateral Movement",
+        "threat_description": (
+            "Movement between hosts within the network — SMB/admin share access, "
+            "RDP, WMI, PSExec, WinRM, SSH tunneling, and other internal pivoting techniques."
+        ),
+        "kill_chain_phase": "lateral_movement",
+        "investigation_questions": [
+            "What protocol or mechanism was used — SMB, RDP, WMI, PSExec, SSH, WinRM?",
+            "What is the source host and destination host? Are these expected to communicate?",
+            "What account authenticated during the lateral movement?",
+            "Is this the first time this source-to-destination pair has communicated?",
+            "What commands or processes executed on the destination host immediately after?",
+            "Is there a pattern of this source touching multiple hosts (hop-and-spray)?",
+        ],
+        "threat_indicators": [
+            "Admin share (C$, ADMIN$, IPC$) accessed from a workstation to another workstation",
+            "PSExec or WMI command execution on a remote host",
+            "RDP connection from a workstation to a server outside business hours",
+            "WinRM session from a non-admin workstation",
+            "Same account authenticating to 3+ hosts within a short window",
+            "New process creation on destination host matching attacker tools",
+        ],
+        "benign_indicators": [
+            "Known IT admin performing documented remote administration",
+            "Automated deployment tool (SCCM, Ansible, Puppet) performing its function",
+            "Scheduled backup agent connecting to target systems",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history", "get_similar_rule_alerts"],
+        "threat_types": ["smb_lateral_movement", "rdp_lateral_movement", "wmi_execution", "psexec", "winrm_abuse"],
+        "escalation_criteria": (
+            "Escalate to L2 if: (1) movement confirmed between multiple hosts, "
+            "(2) destination is a server, database, or domain controller, "
+            "(3) credentials used appear compromised from a prior event."
+        ),
+    },
+    # ── Persistence ───────────────────────────────────────────────────────────
+    {
+        "rule_group": "persistence",
+        "display_name": "Persistence Mechanism",
+        "threat_description": (
+            "Attacker persistence mechanisms — new cron jobs, Windows scheduled tasks, "
+            "startup registry keys, service installs, SSH authorized_keys modification, "
+            "boot sector changes, and other long-term access techniques."
+        ),
+        "kill_chain_phase": "persistence",
+        "investigation_questions": [
+            "What persistence mechanism was established — cron, scheduled task, service, registry run key, SSH key?",
+            "What payload does the persistence mechanism execute?",
+            "What user or process created the persistence entry?",
+            "When was it created — does it match a known deployment or admin activity?",
+            "Is the payload a known malicious binary (hash check), a script, or a LOLBin?",
+            "Are there other persistence mechanisms on the same host?",
+        ],
+        "threat_indicators": [
+            "Cron job or scheduled task created by a non-root/non-admin user",
+            "New entry in HKCU/HKLM Run or RunOnce by a non-system process",
+            "SSH authorized_keys modified for root or service accounts",
+            "New service installed with a path pointing to a temp or user directory",
+            "Payload in %TEMP%, %APPDATA%, /tmp, or /dev/shm",
+            "Multiple persistence mechanisms created in a short window (belt-and-suspenders)",
+        ],
+        "benign_indicators": [
+            "Known software installer or package manager creating legitimate entries",
+            "Deployment automation (Ansible playbook, Chef recipe) creating documented entries",
+            "IT admin adding monitoring agent startup entries",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history"],
+        "threat_types": ["cron_persistence", "scheduled_task_persistence", "registry_persistence", "service_persistence", "ssh_key_backdoor"],
+        "escalation_criteria": (
+            "Escalate to L2 if multiple persistence mechanisms are found, "
+            "or if persistence was established on a server or domain controller."
+        ),
+    },
+    # ── Exfiltration ──────────────────────────────────────────────────────────
+    {
+        "rule_group": "exfiltration",
+        "display_name": "Data Exfiltration",
+        "threat_description": (
+            "Indicators of data being exfiltrated — unusually large outbound transfers, "
+            "data staged in temp directories, archive creation, cloud upload tools, "
+            "DNS tunneling, and email-based exfiltration."
+        ),
+        "kill_chain_phase": "exfiltration",
+        "investigation_questions": [
+            "What is the volume and destination of the outbound transfer?",
+            "What data or files appear to have been staged or archived before transfer?",
+            "What tool or process is performing the transfer — curl, wget, ftp, cloud CLI, custom binary?",
+            "Is the destination a known cloud provider, file-sharing site, or unknown IP?",
+            "What was the user's activity in the hours leading up to this event?",
+            "Are there signs of data staging — archive creation, file collection to a single directory?",
+        ],
+        "threat_indicators": [
+            "Transfer volume significantly above baseline for this host",
+            "Data sent to a newly-registered domain or unknown IP",
+            "Archive (zip, rar, 7z, tar) created in a temp or desktop directory",
+            "Cloud storage CLI (aws s3 cp, rclone, mega-put) run by a non-service user",
+            "DNS queries with unusually long hostnames or high entropy subdomains (DNS tunneling)",
+            "Email with large attachment sent to external personal address",
+        ],
+        "benign_indicators": [
+            "Known backup job performing scheduled transfer to authorized destination",
+            "Developer pushing code to authorized repository",
+            "Business-sanctioned cloud sync tool operating normally",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history"],
+        "threat_types": ["data_exfiltration", "dns_tunneling", "cloud_exfiltration", "email_exfiltration"],
+        "escalation_criteria": (
+            "Escalate to L2 immediately if: (1) confirmed transfer of sensitive data, "
+            "(2) destination is unknown or threat-intelligence-flagged, "
+            "(3) volume exceeds 1GB."
+        ),
+    },
+    # ── Ransomware ────────────────────────────────────────────────────────────
+    {
+        "rule_group": "ransomware",
+        "display_name": "Ransomware Activity",
+        "threat_description": (
+            "Ransomware-specific behaviors — mass file renaming or encryption, "
+            "shadow copy deletion, ransom note creation, backup destruction, "
+            "and volume shadow service (VSS) abuse."
+        ),
+        "kill_chain_phase": "impact",
+        "investigation_questions": [
+            "Are files being renamed with a new extension (encryption indicator)?",
+            "Was vssadmin.exe, wbadmin, or bcdedit run to delete backups or shadow copies?",
+            "Is there a ransom note file created on the filesystem?",
+            "What process is responsible for the mass file access or modification?",
+            "What is the blast radius — how many files and which directories are affected?",
+            "Is this spreading to network shares or other hosts?",
+        ],
+        "threat_indicators": [
+            "Mass file rename or modification — hundreds of files in seconds",
+            "Shadow copy deletion: vssadmin delete shadows, wbadmin delete catalog, bcdedit /set recoveryenabled no",
+            "Ransom note file created (README.txt, DECRYPT_*.txt, !!! HOW TO DECRYPT !!!.txt)",
+            "Process making rapid file I/O across multiple directories",
+            "Network shares being encrypted from this host",
+            "Volume Shadow Service (VSS) stopped or disabled",
+        ],
+        "benign_indicators": [
+            "Authorized file migration or bulk rename tool running during maintenance",
+            "Backup software performing a backup operation (heavy file I/O)",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history", "get_similar_rule_alerts"],
+        "threat_types": ["ransomware", "file_encryption", "backup_destruction"],
+        "escalation_criteria": (
+            "CRITICAL — escalate to L2 and invoke IR procedure IMMEDIATELY. "
+            "Isolate the host from the network. Do not reboot. Preserve memory and disk image."
+        ),
+    },
+    # ── Reconnaissance / Discovery ────────────────────────────────────────────
+    {
+        "rule_group": "recon",
+        "display_name": "Reconnaissance / Discovery",
+        "threat_description": (
+            "Internal network and host discovery — port scans, host enumeration, "
+            "user/group enumeration, network share enumeration, service discovery, "
+            "and OS fingerprinting from within the network."
+        ),
+        "kill_chain_phase": "discovery",
+        "investigation_questions": [
+            "What type of discovery is occurring — port scan, user enum, share enum, DNS brute force?",
+            "What host is performing the discovery and is this expected behavior?",
+            "What is the scope — a single target or a wide sweep of the network?",
+            "What tool or command is being used (nmap, net view, nltest, BloodHound, ADExplorer)?",
+            "Is this the first time this host has performed this type of activity?",
+            "Is this discovery correlated with a prior authentication event (attacker already inside)?",
+        ],
+        "threat_indicators": [
+            "Single host scanning multiple IPs or ports within a short window",
+            "AD enumeration tools: BloodHound, ldapdomaindump, PowerView, ADExplorer",
+            "net commands: net user, net group, net localgroup, net share, net view",
+            "nltest queries targeting domain controllers",
+            "Internal port sweep across a /24 or larger subnet",
+            "Discovery immediately following an authentication event from an unknown source",
+        ],
+        "benign_indicators": [
+            "Authorized vulnerability scanner (Nessus, Qualys, Rapid7) on schedule",
+            "Network management tool performing routine discovery",
+            "IT admin performing documented network audit",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history", "get_similar_rule_alerts"],
+        "threat_types": ["port_scan", "host_discovery", "ad_enumeration", "share_enumeration"],
+        "escalation_criteria": (
+            "Escalate to L2 if discovery tools are used by a non-admin account, "
+            "or if discovery immediately follows a suspicious authentication event."
+        ),
+    },
+    # ── Container / Cloud ─────────────────────────────────────────────────────
+    {
+        "rule_group": "docker",
+        "display_name": "Container / Docker Security",
+        "threat_description": (
+            "Container security events — privilege escalation from container to host, "
+            "sensitive host path mounts, privileged container creation, "
+            "Docker socket abuse, and container escape attempts."
+        ),
+        "kill_chain_phase": "privilege_escalation",
+        "investigation_questions": [
+            "What specific container event occurred — escape attempt, privileged flag, volume mount?",
+            "Is the container running with --privileged or with a sensitive host path mounted (/var/run/docker.sock, /, /etc)?",
+            "What image is running and from which registry? Is it a trusted, signed image?",
+            "Is there any process inside the container attempting to access host namespace?",
+            "What user/account launched this container and are they authorized?",
+            "Are there any processes spawned on the host from a container process (container escape)?",
+        ],
+        "threat_indicators": [
+            "Container running with --privileged flag",
+            "Docker socket (/var/run/docker.sock) mounted inside a container",
+            "Host root filesystem (/) or /etc mounted inside a container",
+            "nsenter or chroot used from within a container to access host namespace",
+            "New process on the host spawned from a container PID namespace",
+            "Unexpected image pulled from an external or unknown registry",
+        ],
+        "benign_indicators": [
+            "Known CI/CD system (Jenkins, GitLab Runner) using Docker-in-Docker with documented configuration",
+            "Authorized monitoring agent running with elevated permissions",
+        ],
+        "required_tool_calls": ["get_related_alerts", "get_agent_history"],
+        "threat_types": ["container_escape", "privileged_container", "docker_socket_abuse"],
+        "escalation_criteria": (
+            "Escalate to L2 if container escape is confirmed or Docker socket is compromised — "
+            "this gives attacker full host access."
+        ),
+    },
 ]
 
 

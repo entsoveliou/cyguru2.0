@@ -356,15 +356,31 @@ def _parse_final_report(text: str) -> dict | None:
 
 
 def _parse_tool_call(text: str) -> dict | None:
-    """Extract the first tool call JSON from LLM output."""
-    matches = re.findall(r'\{[^{}]*"tool"[^{}]*\}', text, re.DOTALL)
-    for m in matches:
+    """Extract the first tool call JSON from LLM output (handles nested args dicts)."""
+    i = 0
+    while i < len(text):
+        if text[i] != '{':
+            i += 1
+            continue
+        depth = 0
+        start = i
+        end = i
+        for j in range(i, len(text)):
+            if text[j] == '{':
+                depth += 1
+            elif text[j] == '}':
+                depth -= 1
+                if depth == 0:
+                    end = j
+                    break
+        candidate = text[start:end + 1]
         try:
-            d = json.loads(m)
+            d = json.loads(candidate)
             if d.get("tool") in TOOLS:
                 return d
         except Exception:
-            continue
+            pass
+        i = end + 1
     return None
 
 
